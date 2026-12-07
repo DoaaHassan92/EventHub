@@ -4,14 +4,19 @@ import { test, expect } from '@playwright/test';
 // Base URL comes from playwright.config.ts (use.baseURL), so all paths are relative.
 //
 // Test data strategy:
+// - A throwaway user is registered via the API once per worker. The shared course
+//   account cannot be used here: other specs (and other students) press "Clear all
+//   bookings" on it, which deletes our bookings mid-test (seen in CI on PR #2).
 // - TC-01/02/03/06/07/08 make a real 1-ticket booking, open it directly by id, and
-//   cancel it in afterEach, so the shared account never grows and seats are restored.
+//   cancel it in afterEach so seats are restored.
 // - TC-04/05 (2 and 10 tickets) mock GET /api/bookings/:id. Refund eligibility is
 //   computed client-side from `quantity`, so a mocked booking exercises the same UI
-//   without consuming seats or depending on the shared account's booking list.
+//   without consuming seats.
 
-const USER_EMAIL    = 'rahulshetty1@gmail.com';
-const USER_PASSWORD = 'Magiclife1!';
+const API_URL       = 'https://api.eventhub.rahulshettyacademy.com/api';
+const USER_PASSWORD = 'Refund#Test1';
+// Set in beforeAll: { email, password } of the throwaway user for this worker.
+let testUser = null;
 // A static (seeded) event with plenty of seats.
 const EVENT_TITLE   = 'Hollywood Monsoon Night — Los Angeles';
 // Booking ref = first letter of the event title (uppercase) + '-' + random suffix.
@@ -37,8 +42,8 @@ let createdBooking = null;
 
 async function login(page) {
   await page.goto('/login');
-  await page.getByPlaceholder('you@email.com').fill(USER_EMAIL);
-  await page.getByLabel('Password').fill(USER_PASSWORD);
+  await page.getByPlaceholder('you@email.com').fill(testUser.email);
+  await page.getByLabel('Password').fill(testUser.password);
   await page.locator('#login-btn').click();
   await expect(page.getByRole('link', { name: /Browse Events/i }).first()).toBeVisible();
 }
@@ -143,12 +148,23 @@ test.describe('KAN-7 Refund eligibility check on booking detail page', () => {
   // Each test logs in and books against the hosted site (~13 s on average).
   test.describe.configure({ timeout: 60_000 });
 
+  // Register an isolated user so no one else can clear this user's bookings.
+  test.beforeAll(async ({ request }) => {
+    const email = `kan7-refund-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+    const res = await request.post(`${API_URL}/auth/register`, {
+      data: { email, password: USER_PASSWORD },
+    });
+    expect(res.ok(), `Register ${email} -> HTTP ${res.status()}`).toBeTruthy();
+    testUser = { email, password: USER_PASSWORD };
+    console.log(`Registered test user ${email}`);
+  });
+
   test.beforeEach(() => {
     createdBooking = null;
   });
 
-  // Cancel the real booking the test created, so the shared account stays under
-  // the 9-booking limit and the event's seats are restored.
+  // Cancel the real booking the test created, so the user stays under the
+  // 9-booking limit and the event's seats are restored.
   test.afterEach(async ({ page }) => {
     if (!createdBooking) return;
     const { id, ref, apiBase } = createdBooking;
@@ -161,6 +177,9 @@ test.describe('KAN-7 Refund eligibility check on booking detail page', () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     console.log(`Cleanup: cancel booking ${ref} (id ${id}) -> HTTP ${res.status()}`);
+    if (!res.ok() && res.status() !== 404) {
+      console.warn(`Cleanup FAILED for ${ref}: HTTP ${res.status()} - booking may be left behind`);
+    }
   });
 
   test('KAN-8 TC-01: Refund eligibility link is shown on booking detail page', async ({ page }) => {
