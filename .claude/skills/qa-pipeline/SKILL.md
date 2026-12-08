@@ -59,7 +59,16 @@ Allow at most **2 fix rounds**. If the review still requests changes after that,
 
 ## J3 - Full test run
 
-Run the whole suite once: `npx playwright test --reporter=line`. If anything fails, stop and report it (say whether the failure is in the new tests or in existing ones). Do not open a pull request with failing tests.
+Run the whole suite once, **in the Docker image CI uses**, so a pass here predicts a pass in CI:
+
+```
+docker build -t eventhub-tests .
+docker run --rm -e CI=true -v "<repo folder>:/output" eventhub-tests npx playwright test --reporter=line
+```
+
+Rebuild first: the image holds a copy of the tests. If Docker is not running, ask the user to start it, or to accept a local run (`npx playwright test --reporter=line`) and note in the summary and PR description that it ran on Windows, not in CI's Linux image.
+
+If anything fails, stop and report it (say whether the failure is in the new tests or in existing ones). Do not open a pull request with failing tests.
 
 ## J4 - Pull request
 
@@ -146,7 +155,12 @@ Never push to `origin` (the upstream course repository), never push to `main`, n
 
 # CI check
 
-After the pull request is open, wait for CI: `gh pr checks <PR> --repo DoaaHassan92/EventHub --watch` (run it in the background; it takes several minutes).
+After the pull request is open (or a fix is pushed), wait for CI. GitHub needs a short while to start the workflow, and until then `gh pr checks` reports "no checks reported" and exits at once, which is not a result. So, in the background:
+
+1. Check `gh pr checks <PR> --repo DoaaHassan92/EventHub` every 15 seconds, for up to 3 minutes, until a check is listed. If none appears, stop and tell the user that CI did not start (check the Actions tab and the workflow triggers).
+2. Then wait for it: `gh pr checks <PR> --repo DoaaHassan92/EventHub --watch` (takes several minutes).
+
+After a fix is pushed, make sure the check you watch belongs to the new commit, not the earlier failed run.
 
 - **Passed** -> continue (J6 in Jira mode, Summary in Design mode).
 - **Failed** -> diagnose before changing anything:
@@ -155,9 +169,12 @@ After the pull request is open, wait for CI: `gh pr checks <PR> --repo DoaaHassa
      - **test bug**: the test itself is wrong
      - **test data / environment**: shared accounts, parallel specs, seed data, site down
      - **app bug**: the app breaks an approved test case. Do not change the test; report it
-     - **flaky**: passes on a local rerun with no change; name the likely timing cause
-  3. Report to the user: failing tests, evidence (error and what the screenshot or page snapshot shows), cause and the proposed fix. Stop until the user approves a fix.
-  4. Send the approved fix to `test-automation-engineer` as a **CI fix task**: test names, CI error, root cause, agreed fix. It must run the **whole suite** locally, as CI does.
+     - **flaky**: fails in CI but passes when rerun with no change. Rerun in the **Docker image** (same commands as J3), not with a plain local run: a test that passes on Windows but fails in the Linux image is an **environment** cause, not flaky. Name the likely timing cause
+  3. Report to the user: failing tests, evidence (error and what the screenshot or page snapshot shows), cause and the proposed next step. Stop until the user decides.
+     - For a code cause (test bug, test data), the next step is a fix (step 4).
+     - For **flaky** or a passing environment issue (site was down), offer a CI rerun first, with no code change: `gh run rerun <run-id> --repo DoaaHassan92/EventHub --failed`, after a clear yes, then watch CI again. Record the test as flaky in the summary and PR description. A rerun counts as a CI fix round. If it fails again the same way, treat it as a code cause.
+     - For an **app bug**, no fix: stop and hand it to the user.
+  4. Send the approved fix to `test-automation-engineer` as a **CI fix task**: test names, CI error, root cause, agreed fix. It must run the **whole suite in the Docker image**, as CI does.
   5. If the fix changes how tests set up data, log in or clean up (not just a selector or timeout), send the file(s) to `test-reviewer` again under the same rules as the first review.
   6. Show the files and commit message, ask "Commit and push the fix to the PR branch?", and after a clear yes commit on the same branch (with the same git identity rule as above) and `git push doaa <branch>`. Never force-push. Then watch CI again.
 
