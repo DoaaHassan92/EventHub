@@ -65,15 +65,21 @@ Run the whole suite once: `npx playwright test --reporter=line`. If anything fai
 
 Follow **Pull request** below, with branch `qa/<key-lowercase>-<short-feature-slug>`, commit message `test(<KEY>): automate <feature> test cases`, and the Jira link and test case mapping in the PR description.
 
-## J5 - Jira comment
+## J5 - CI check
 
-After the pull request is open, draft a comment for the story:
+Follow **CI check** below.
+
+## J6 - Jira comment
+
+Only after CI passes, draft a comment for the story:
 
 ```
 Automated tests ready for review: <draft PR link>
+CI: passed (<run link>)
 
 <Jira key> <TC> -> "<test title>" (passed)
 ...
+Mocked data: <tests that use mocked responses, and why> (omit if none)
 Not automated: <keys, with reason: blocked / manual only / API / not selected>
 ```
 
@@ -110,7 +116,7 @@ Allow at most **2 fix rounds**. If the review still requests changes after that,
 
 ## D5 - Full test run and pull request
 
-Run the whole suite as in J3. If it passes, offer the user a pull request and follow **Pull request** below only if they say yes, with branch `qa/<short-feature-slug>` and commit message `test: automate <feature> scenarios`.
+Run the whole suite as in J3. If it passes, offer the user a pull request and follow **Pull request** below only if they say yes, with branch `qa/<short-feature-slug>` and commit message `test: automate <feature> scenarios`. If a pull request was opened, follow **CI check** below.
 
 ---
 
@@ -127,13 +133,35 @@ Only when the review verdict is APPROVED and the full test run passes.
    Ask: "Create the branch, commit, push and open a draft PR?" Stop until the user answers.
 3. **After a clear yes:**
    - `git fetch doaa`
-   - `git switch -c <branch> doaa/main` (if the switch would overwrite local changes, stop and ask)
+   - `git switch -c <branch> doaa/main` (if the switch would overwrite local changes, stop and ask). If git cannot create the branch because a branch with a matching prefix exists (e.g. a `qa` branch blocks `qa/...`), use `qa-<key-lowercase>-<short-feature-slug>` instead and tell the user
+   - **Git identity:** if `git config user.email` is empty, stop and ask the user which name and email to use, then pass them for this commit only (`git -c user.name="<name>" -c user.email="<email>" commit ...`). Never change the user's git config
    - `git add` only the listed files, then `git commit -m "<message>"`
    - `git push -u doaa <branch>`
    - `gh pr create --draft --repo DoaaHassan92/EventHub --base main --head <branch> --title "<title>" --body "<description>"`
 4. Report the PR link.
 
 Never push to `origin` (the upstream course repository), never push to `main`, never force-push, never merge the pull request, and never commit files the user did not see in the plan.
+
+---
+
+# CI check
+
+After the pull request is open, wait for CI: `gh pr checks <PR> --repo DoaaHassan92/EventHub --watch` (run it in the background; it takes several minutes).
+
+- **Passed** -> continue (J6 in Jira mode, Summary in Design mode).
+- **Failed** -> diagnose before changing anything:
+  1. Read the failed log: `gh run view <run-id> --repo DoaaHassan92/EventHub --log-failed`, and download the report artifact (`gh run download <run-id> --repo DoaaHassan92/EventHub -n playwright-report -D <scratch folder>`) for screenshots and page snapshots.
+  2. For each failing test, classify the cause:
+     - **test bug**: the test itself is wrong
+     - **test data / environment**: shared accounts, parallel specs, seed data, site down
+     - **app bug**: the app breaks an approved test case. Do not change the test; report it
+     - **flaky**: passes on a local rerun with no change; name the likely timing cause
+  3. Report to the user: failing tests, evidence (error and what the screenshot or page snapshot shows), cause and the proposed fix. Stop until the user approves a fix.
+  4. Send the approved fix to `test-automation-engineer` as a **CI fix task**: test names, CI error, root cause, agreed fix. It must run the **whole suite** locally, as CI does.
+  5. If the fix changes how tests set up data, log in or clean up (not just a selector or timeout), send the file(s) to `test-reviewer` again under the same rules as the first review.
+  6. Show the files and commit message, ask "Commit and push the fix to the PR branch?", and after a clear yes commit on the same branch (with the same git identity rule as above) and `git push doaa <branch>`. Never force-push. Then watch CI again.
+
+Allow at most **2 CI fix rounds**. If CI still fails, stop and hand the failures and findings to the user. Do not post the Jira comment while CI is failing.
 
 ---
 
@@ -146,4 +174,5 @@ Report to the user:
 - last test run result (new tests and full suite)
 - review score, verdict, and number of fix rounds used
 - pull request link and Jira comment status, or why they were not created
+- CI result and number of CI fix rounds used
 - any suspected app bugs, listed separately from test issues

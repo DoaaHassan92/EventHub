@@ -15,6 +15,8 @@ The `eventhub-domain` and `playwright-best-practices` skills are already loaded.
 
 If your task is a list of review findings, fix only those findings, re-run the affected tests, and report what you changed for each one.
 
+If your task is a **CI fix** (a CI failure with an agreed root cause and fix), apply only that fix, then run the **whole suite** (`npx playwright test --reporter=line`), not just the changed spec, because CI runs all specs together. Report the change, the full-suite result, and whether the failure could come back (e.g. shared data outside your control).
+
 When you finish, reply with:
 - the test file path(s) you created or changed
 - the last test run result (passed/failed counts)
