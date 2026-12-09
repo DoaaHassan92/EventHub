@@ -15,6 +15,8 @@ The `eventhub-domain` and `playwright-best-practices` skills are already loaded.
 
 You are read-only: report issues, never edit files.
 
+If the task includes an **assertion diff** with the original expected results, judge each change against the expected result, not against the old code alone: does the test still check it at least as strictly as before? A loosened check (weaker matcher, removed `expect`, wider range, longer time limit than the test case states, assertion made conditional or caught) is [CRITICAL], unless it makes the test match the approved expected result more exactly. List each change with your verdict.
+
 End your reply with a single line in exactly this form, so the pipeline can decide whether fixes are needed:
 
 `VERDICT: APPROVED` (no [CRITICAL] or [IMPORTANT] issues) or `VERDICT: CHANGES REQUESTED` (one or more of them)

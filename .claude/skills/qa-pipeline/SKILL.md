@@ -53,7 +53,7 @@ Send a self-contained task with:
 Send the test file path(s) and the list of approved test cases (key, TC number, expected result). Do not pass on the engineer's explanations: the review must judge the code on its own. Ask the reviewer to also check traceability: every test maps to exactly one approved case, every approved case has a test, and no test asserts something the case does not state. Missing or extra tests are [IMPORTANT] issues.
 
 - `VERDICT: APPROVED` -> go to J3.
-- `VERDICT: CHANGES REQUESTED` -> send the [CRITICAL] and [IMPORTANT] findings (line, issue, fix) to `test-automation-engineer` as a fix task, then review again.
+- `VERDICT: CHANGES REQUESTED` -> send the [CRITICAL] and [IMPORTANT] findings (line, issue, fix) to `test-automation-engineer` as a fix task, then review again. In the re-review, also send the **assertion diff** (see **Assertion changes** below) and the same approved test cases.
 
 Allow at most **2 fix rounds**. If the review still requests changes after that, stop and hand the remaining findings to the user. Do not open a pull request.
 
@@ -68,7 +68,9 @@ docker run --rm -e CI=true -v "<repo folder>:/output" eventhub-tests npx playwri
 
 Rebuild first: the image holds a copy of the tests. If Docker is not running, ask the user to start it, or to accept a local run (`npx playwright test --reporter=line`) and note in the summary and PR description that it ran on Windows, not in CI's Linux image.
 
-If anything fails, stop and report it (say whether the failure is in the new tests or in existing ones). Do not open a pull request with failing tests.
+If anything fails, do not open a pull request. Follow **Diagnose a failure** below, with the evidence from this run (`test-results/` and `playwright-report/` in the repo folder). After an approved fix, run the whole suite here again.
+
+Allow at most **2 full-run fix rounds**. If the suite still fails, stop and hand the failures and findings to the user.
 
 ## J4 - Pull request
 
@@ -119,7 +121,7 @@ Task: write Playwright E2E tests for the feature above, covering exactly the E2E
 Task: review the test file(s) from D3. Send only the file paths. Do not pass on the engineer's explanations: the review must judge the code on its own.
 
 - `VERDICT: APPROVED` -> go to D5.
-- `VERDICT: CHANGES REQUESTED` -> send the [CRITICAL] and [IMPORTANT] findings (line, issue, fix) to `test-automation-engineer` as a fix task, then review again.
+- `VERDICT: CHANGES REQUESTED` -> send the [CRITICAL] and [IMPORTANT] findings (line, issue, fix) to `test-automation-engineer` as a fix task, then review again. In the re-review, also send the **assertion diff** (see **Assertion changes** below) and the expected result of each affected E2E scenario from `docs/test-scenarios.md`.
 
 Allow at most **2 fix rounds**. If the review still requests changes after that, stop and hand the remaining findings to the user.
 
@@ -163,22 +165,49 @@ After the pull request is open (or a fix is pushed), wait for CI. GitHub needs a
 After a fix is pushed, make sure the check you watch belongs to the new commit, not the earlier failed run.
 
 - **Passed** -> continue (J6 in Jira mode, Summary in Design mode).
-- **Failed** -> diagnose before changing anything:
-  1. Read the failed log: `gh run view <run-id> --repo DoaaHassan92/EventHub --log-failed`, and download the report artifact (`gh run download <run-id> --repo DoaaHassan92/EventHub -n playwright-report -D <scratch folder>`) for screenshots and page snapshots.
-  2. For each failing test, classify the cause:
-     - **test bug**: the test itself is wrong
-     - **test data / environment**: shared accounts, parallel specs, seed data, site down
-     - **app bug**: the app breaks an approved test case. Do not change the test; report it
-     - **flaky**: fails in CI but passes when rerun with no change. Rerun in the **Docker image** (same commands as J3), not with a plain local run: a test that passes on Windows but fails in the Linux image is an **environment** cause, not flaky. Name the likely timing cause
-  3. Report to the user: failing tests, evidence (error and what the screenshot or page snapshot shows), cause and the proposed next step. Stop until the user decides.
-     - For a code cause (test bug, test data), the next step is a fix (step 4).
-     - For **flaky** or a passing environment issue (site was down), offer a CI rerun first, with no code change: `gh run rerun <run-id> --repo DoaaHassan92/EventHub --failed`, after a clear yes, then watch CI again. Record the test as flaky in the summary and PR description. A rerun counts as a CI fix round. If it fails again the same way, treat it as a code cause.
-     - For an **app bug**, no fix: stop and hand it to the user.
-  4. Send the approved fix to `test-automation-engineer` as a **CI fix task**: test names, CI error, root cause, agreed fix. It must run the **whole suite in the Docker image**, as CI does.
-  5. If the fix changes how tests set up data, log in or clean up (not just a selector or timeout), send the file(s) to `test-reviewer` again under the same rules as the first review.
-  6. Show the files and commit message, ask "Commit and push the fix to the PR branch?", and after a clear yes commit on the same branch (with the same git identity rule as above) and `git push doaa <branch>`. Never force-push. Then watch CI again.
+- **Failed** -> read the failed log (`gh run view <run-id> --repo DoaaHassan92/EventHub --log-failed`) and download the report artifact (`gh run download <run-id> --repo DoaaHassan92/EventHub -n playwright-report -D <scratch folder>`) for screenshots and page snapshots. Then follow **Diagnose a failure** below, with these CI specifics:
+  - for **flaky** or a passing environment issue (site was down), the no-change rerun is a CI rerun: `gh run rerun <run-id> --repo DoaaHassan92/EventHub --failed`, after a clear yes, then watch CI again. It counts as a CI fix round
+  - after an approved fix is ready, show the files, the commit message and the **assertion diff** (or "no assertions changed"), ask "Commit and push the fix to the PR branch?", and after a clear yes commit on the same branch (with the same git identity rule as above) and `git push doaa <branch>`. Never force-push. Then watch CI again.
 
 Allow at most **2 CI fix rounds**. If CI still fails, stop and hand the failures and findings to the user. Do not post the Jira comment while CI is failing.
+
+---
+
+# Diagnose a failure
+
+Used when the full test run (J3/D5) or CI fails. Diagnose before anything is changed.
+
+1. **Evidence:** for each failing test, read the error and look at the screenshot, page snapshot or trace.
+2. **New or existing test:** say whether each failing test belongs to this story or already existed. A failing existing test is often shared data, the environment or an app regression, not the new work: never change it as part of this story without the user's explicit yes.
+3. **Classify the cause:**
+   - **test bug**: the test itself is wrong
+   - **test data / environment**: shared accounts, parallel specs, seed data, site down
+   - **app bug**: the app breaks an approved test case or scenario. Do not change the test
+   - **flaky**: fails, then passes when rerun with no change. Rerun in the **Docker image** (same commands as J3), not with a plain local run: a test that passes on Windows but fails in the Linux image is an **environment** cause, not flaky. Name the likely timing cause
+4. **Report and stop:** show the user the failing tests (new or existing), the evidence (error, and what the screenshot or snapshot shows), the cause and the proposed next step. Stop until the user decides.
+5. **Next step, after a clear yes:**
+   - **test bug / test data**: send the agreed fix to `test-automation-engineer` as a **fix task**: test names, error, root cause, agreed fix. It must run the **whole suite in the Docker image**, as CI does
+   - **flaky / passing environment issue**: rerun with no code change, and record the test as flaky in the summary and PR description. If it fails again the same way, treat it as a code cause
+   - **app bug**: no fix. Stop and hand it to the user; do not open a pull request
+6. **Re-review:** send the file(s) to `test-reviewer` again, under the same rules as the first review, if the fix:
+   - changes how tests set up data, log in or clean up, or
+   - changes any **assertion** in an existing test (see **Assertion changes** below). A passing run cannot tell a real fix from a loosened check
+   A fix that only changes a selector or a wait, with no assertion change, needs no re-review. If the re-review requests changes, it uses the same fix round, not a new one.
+
+Each fix or rerun counts as one round of the step that called this section (J3/D5: full-run fix rounds; CI check: CI fix rounds).
+
+---
+
+# Assertion changes
+
+Applies to every fix of a test that already existed before the fix (review fixes, full-run fixes and CI fixes).
+
+An **assertion change** is any change to what a test checks: an `expect(...)` added, removed or edited, an expected value or text, a matcher (e.g. `toHaveText` -> `toContainText`, `toBe` -> `toBeGreaterThan`), a count, or a time limit that the test case itself states (e.g. "within 7 seconds"). Making a locator or a wait more robust is not one.
+
+1. After the engineer's fix, get the diff yourself (`git diff -- <test files>`), do not rely only on the engineer's report, and pick out the assertion changes. Compare them with the assertion changes the engineer reported; if they differ, say so to the user.
+2. Send the reviewer the assertion diff together with the original Jira expected result of each affected case (Design mode: the scenario's expected result). Ask it, for each change, whether the test still checks that expected result **at least as strictly as before**. A loosened check (weaker matcher, removed `expect`, wider range, longer time limit than the case states, assertion moved into a `catch` or made conditional) is [CRITICAL] unless the change makes the test match the approved case more exactly.
+3. When a fix loosens a check because the app does not meet the test case, it is not a fix: treat it as a suspected **app bug**: do not commit it, and hand it to the user.
+4. In the summary, PR description and Jira comment, list each assertion change with its test, before -> after, and why.
 
 ---
 
@@ -192,4 +221,5 @@ Report to the user:
 - review score, verdict, and number of fix rounds used
 - pull request link and Jira comment status, or why they were not created
 - CI result and number of CI fix rounds used
+- assertion changes in existing tests (test, before -> after, why, reviewer verdict), or "none"
 - any suspected app bugs, listed separately from test issues
