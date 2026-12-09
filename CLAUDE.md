@@ -52,6 +52,8 @@ npx playwright test tests/<file>.spec.js --reporter=line  # Run single test
 - No `page.waitForTimeout()` — use `expect().toBeVisible()`
 - Tests must be self-contained (login → action → assert)
 - Use test accounts: `rahulshetty1@gmail.com` / `Magiclife1!`
+  - Exception: specs whose bookings must survive the whole test (e.g. `kan-7-refund-eligibility.spec.js`) register a throwaway user via the API in `beforeAll`, because other specs and other students clear all bookings on the shared account
+- Playwright runs with `workers: 1`: specs share live accounts, so spec files must not run at the same time
 
 ## Key Business Rules
 - Max 6 user-created events (FIFO pruning on overflow)
